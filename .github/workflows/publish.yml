@@ -8,7 +8,7 @@ permissions:
   id-token: write
 
 jobs:
-test:
+  test:
     # Runs the full suite on the released commit; publishing is blocked
     # until this job passes, guaranteeing no broken releases get published.
     strategy:
