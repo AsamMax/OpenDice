@@ -114,7 +114,27 @@ def misfortune(die):
     return die.misfortune()
 
 
+def roll(die, rng=None):
+    """Simulate rolling *die* once.
+
+    Convenience wrapper around :meth:`Die.roll`. Draws a single outcome
+    sampled from *die*'s distribution.
+
+    Args:
+        die: The die to roll.
+        rng: Optional ``random.Random`` for reproducible sampling.
+
+    Returns:
+        An integer outcome of the die.
+
+    Example:
+        >>> roll(d(6)) in range(1, 7)
+        True
+    """
+    return die.roll(rng=rng)
+
+
 __all__ = [
     'Die', 'parse', 'd', 'ndm',
-    'advantage', 'disadvantage', 'fortune', 'misfortune',
+    'advantage', 'disadvantage', 'fortune', 'misfortune', 'roll',
 ]

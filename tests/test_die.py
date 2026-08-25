@@ -1,6 +1,8 @@
 import math
+import random
+
 import pytest
-from opendice import Die, d, ndm, parse, advantage, disadvantage, fortune, misfortune
+from opendice import Die, d, ndm, parse, advantage, disadvantage, fortune, misfortune, roll
 
 
 class TestConstruction:
@@ -237,3 +239,32 @@ class TestLazyEval:
         die = d(6) + d(6)
         _ = die.mean()
         assert hasattr(die, '_cache')
+
+
+class TestRoll:
+    def test_roll_within_range(self):
+        for _ in range(1000):
+            result = d(20).roll()
+            assert 1 <= result <= 20
+
+    def test_roll_deterministic_with_rng(self):
+        rng1, rng2 = random.Random(7), random.Random(7)
+        s1 = [d(20).roll(rng1) for _ in range(20)]
+        s2 = [d(20).roll(rng2) for _ in range(20)]
+        assert s1 == s2
+
+    def test_roll_distribution_roughly_matches(self):
+        rng = random.Random(123)
+        rolls = [d(6).roll(rng) for _ in range(6000)]
+        # Expected 1000/side; allow generous tolerance to avoid flakes.
+        for face in range(1, 7):
+            assert 700 <= rolls.count(face) <= 1300
+
+    def test_module_roll_helper(self):
+        rng = random.Random(5)
+        assert 1 <= roll(d(6), rng) <= 6
+
+    def test_roll_custom_die(self):
+        rng = random.Random(1)
+        die = Die([-1, 0, 1])
+        assert all(result in (-1, 0, 1) for result in (die.roll(rng) for _ in range(100)))

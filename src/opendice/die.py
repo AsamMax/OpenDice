@@ -12,6 +12,7 @@ tree is flattened into a concrete distribution only when a statistic such as
 
 import math
 import operator
+import random
 
 
 def _cartesian(op, dist_a, dist_b):
@@ -520,6 +521,38 @@ class Die:
     def misfortune(self):
         """Alias for :meth:`disadvantage` using Pathfinder 2e terminology."""
         return self.disadvantage()
+
+    def roll(self, rng=None):
+        """Simulate rolling this die once, returning a single outcome.
+
+        The outcome is sampled from the distribution using exact integer
+        weights. Unlike the statistic methods — which return deterministic
+        aggregates — this draws a random value each call.
+
+        Args:
+            rng: Optional :class:`random.Random` instance to control the
+                sampling. Pass a seeded Random for reproducible rolls:
+                ``rng = random.Random(42)``; otherwise the global random
+                state is used.
+
+        Returns:
+            An integer outcome of the die, drawn according to its
+            probability distribution.
+
+        Raises:
+            ValueError: On an empty (zero-weight) distribution.
+
+        Example:
+            >>> d6 = Die.uniform(6)
+            >>> d6.roll() in range(1, 7)
+            True
+        """
+        dist = self._eval()
+        values = list(dist.keys())
+        weights = list(dist.values())
+        if rng is None:
+            rng = random
+        return rng.choices(values, weights=weights, k=1)[0]
 
     def mean(self):
         """Expected value of the distribution.
