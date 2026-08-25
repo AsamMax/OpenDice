@@ -13,6 +13,7 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
+keywords = ["dice", "probability", "anydice", "rpg"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
@@ -21,7 +22,6 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Games/Entertainment :: Role-Playing",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -30,6 +30,7 @@ classifiers = [
 [project.urls]
 Homepage = "https://github.com/AsamMax/OpenDice"
 Repository = "https://github.com/AsamMax/OpenDice"
+"Bug Tracker" = "https://github.com/AsamMax/OpenDice/issues"
 
 [project.optional-dependencies]
 test = [
@@ -40,5 +41,6 @@ test = [
 packages = ["src/opendice"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "src"]
+addopts = "--doctest-modules"
 pythonpath = ["src"]

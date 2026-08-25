@@ -1,7 +1,33 @@
+"""Parser for AnyDice-style dice expressions.
+
+Translates a text expression such as ``"1d12+1d20+4"`` into a lazily
+evaluated :class:`opendice.die.Die`. The public entry point is :func:`parse`.
+
+Supported syntax (highest to lowest precedence):
+
+====  =====================================================================
+Rank  Operators
+====  =====================================================================
+1     ``NdM`` / ``dM`` — dice pools; ``d{1,2,4}`` and ``d{-1..1}`` custom dice
+2     unary ``-`` and ``!``
+3     ``^`` exponentiation
+4     ``*``, ``/`` (rejected: use ``//``), ``//`` integer division
+5     binary ``+``, ``-``
+6     comparisons ``=``, ``!=``, ``<``, ``>``, ``<=``, ``>=`` (yield 0/1)
+7     ``&`` logical and
+8     ``|`` logical or
+====  =====================================================================
+
+Whitespace is ignored. Compound dice such as ``(expr)dN`` are not
+supported in expression form; construct them with ``Die.sum_of(n, sides)``
+or repeat-summation instead.
+"""
+
 import re
 from opendice.die import Die
 
 
+# Token kind constants.
 NUMBER = 'NUMBER'
 D = 'D'
 PLUS = 'PLUS'
@@ -27,6 +53,7 @@ COMMA = 'COMMA'
 DOTDOT = 'DOTDOT'
 EOF = 'EOF'
 
+# Ordered longest-first so that multi-char operators win over their prefixes.
 _TOKEN_SPEC = [
     (r'//',      FLOORDIV),
     (r'!=',      NE),
@@ -57,7 +84,10 @@ _TOKEN_RE = re.compile('|'.join(f'(?P<{name}>{pattern})' for pattern, name in _T
 
 
 class _Token:
+    """A lexical token: a kind tag plus an optional payload."""
+
     __slots__ = ('kind', 'value')
+
     def __init__(self, kind, value=None):
         self.kind = kind
         self.value = value
@@ -69,6 +99,11 @@ class _Token:
 
 
 def _tokenize(text):
+    """Split *text* into tokens, skipping whitespace.
+
+    Raises:
+        SyntaxError: On any character outside the supported alphabet.
+    """
     tokens = []
     pos = 0
     while pos < len(text):
@@ -89,19 +124,28 @@ def _tokenize(text):
 
 
 class _Parser:
+    """Recursive-descent parser producing Die objects from tokens.
+
+    One method per precedence level; each level loops left-associatively
+    over its operator and delegates downward for tighter-binding operands.
+    """
+
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
 
     def peek(self):
+        """Return the upcoming token without consuming it."""
         return self.tokens[self.pos]
 
     def advance(self):
+        """Consume and return the current token."""
         tok = self.tokens[self.pos]
         self.pos += 1
         return tok
 
     def expect(self, *kinds):
+        """Consume the current token, requiring one of *kinds*."""
         tok = self.peek()
         if tok.kind not in kinds:
             expected = '/'.join(kinds)
@@ -109,15 +153,18 @@ class _Parser:
         return self.advance()
 
     def parse(self):
+        """Parse a complete expression; trailing garbage is an error."""
         result = self._expression()
         if self.peek().kind != EOF:
             raise SyntaxError(f"Unexpected token {self.peek().kind} after expression")
         return result
 
     def _expression(self):
+        """Entry point: lowest-precedence level."""
         return self._bool_or()
 
     def _bool_or(self):
+        """Handle ``|`` (lowest precedence)."""
         left = self._bool_and()
         while self.peek().kind == OR:
             self.advance()
@@ -126,6 +173,7 @@ class _Parser:
         return left
 
     def _bool_and(self):
+        """Handle ``&``."""
         left = self._comparison()
         while self.peek().kind == AND:
             self.advance()
@@ -134,6 +182,7 @@ class _Parser:
         return left
 
     def _comparison(self):
+        """Handle chained ``=``/``!=``/``<``/``>``/``<=``/``>=``."""
         left = self._addition()
         while self.peek().kind in (EQUAL, NE, LT, GT, LE, GE):
             op = self.advance().kind
@@ -153,6 +202,7 @@ class _Parser:
         return left
 
     def _addition(self):
+        """Handle binary ``+`` and ``-``."""
         left = self._multiplication()
         while self.peek().kind in (PLUS, MINUS):
             op = self.advance().kind
@@ -164,6 +214,7 @@ class _Parser:
         return left
 
     def _multiplication(self):
+        """Handle ``*``, ``//``; plain ``/`` is rejected in favor of ``//``."""
         left = self._power()
         while self.peek().kind in (STAR, SLASH, FLOORDIV):
             op = self.advance().kind
@@ -177,6 +228,7 @@ class _Parser:
         return left
 
     def _power(self):
+        """Handle ``^`` exponentiation (left-associative)."""
         left = self._unary()
         while self.peek().kind == CARET:
             self.advance()
@@ -185,6 +237,7 @@ class _Parser:
         return left
 
     def _unary(self):
+        """Handle prefix ``-`` and ``!`` (right-associative via recursion)."""
         if self.peek().kind == MINUS:
             self.advance()
             return -self._unary()
@@ -194,11 +247,12 @@ class _Parser:
         return self._primary()
 
     def _primary(self):
+        """Parse atoms: numbers, parenthesized groups, and dice."""
         tok = self.peek()
 
         if tok.kind == NUMBER:
             val = self.advance().value
-            # NUMBER followed by 'd' → dice roll
+            # NUMBER followed by 'd' binds as an NdM pool: "2d6".
             if self.peek().kind == D:
                 self.advance()
                 return self._dice_rhs(left_val=val)
@@ -224,6 +278,7 @@ class _Parser:
         raise SyntaxError(f"Unexpected token {tok.kind}")
 
     def _dice_rhs(self, left_val):
+        """Parse everything after ``d``: either ``N`` or ``{sequence}``."""
         tok = self.peek()
         if tok.kind == NUMBER:
             sides = self.advance().value
@@ -240,6 +295,7 @@ class _Parser:
         raise SyntaxError(f"Expected number or '{{' after 'd', got {tok.kind}")
 
     def _parse_seq(self):
+        """Parse comma-separated items inside ``d{...}`` into a face list."""
         items = []
         while self.peek().kind != RBRACE and self.peek().kind != EOF:
             items.extend(self._parse_seq_item())
@@ -252,6 +308,7 @@ class _Parser:
         return items
 
     def _parse_seq_item(self):
+        """Parse one sequence item: ``n`` or a range ``a..b`` (negatives OK)."""
         neg = -1 if self.peek().kind == MINUS else 1
         if neg == -1:
             self.advance()
@@ -270,6 +327,29 @@ class _Parser:
 
 
 def parse(text):
+    """Parse an AnyDice-style dice expression into a lazy :class:`Die`.
+
+    Args:
+        text: The expression to parse, e.g. ``"1d12+1d20+4"``,
+            ``"(2d6+3)*2"``, ``"d{-1..1}"``, or ``"d20>10"``. See module
+            docstring for the full grammar and operator precedence.
+
+    Returns:
+        A Die whose expression tree mirrors *text*. Statistics are only
+        computed when requested (e.g. ``mean()``, ``prob()``).
+
+    Raises:
+        SyntaxError: On malformed input, unknown characters, unsupported
+            constructs (compound ``(expr)dN`` dice), or plain ``/``
+            division.
+
+    Example:
+        >>> roll = parse("1d12+1d20+4")
+        >>> repr(roll)
+        'd12 + d20 + 4'
+        >>> roll.mean(), roll.prob(21)
+        (21.0, 0.05)
+    """
     tokens = _tokenize(text)
     parser = _Parser(tokens)
     return parser.parse()
